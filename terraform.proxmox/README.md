@@ -23,7 +23,7 @@
 	- Join 2nd and 3rd control panel to Cluster
 	- Join 3 x worker nodes
 	- Install Cilium as CNI, Ingress and API gateway, BGP route, Hubble
-        - Deploy ExternalDNS
+	- Deploy ExternalDNS
 	- Deploy Dex for OIDC
 	- Deploy ArgoCD
 	- Deploy Prometheus-Stack
