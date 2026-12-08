@@ -1,0 +1,32 @@
+# Disable Argo CD built-in Dex and use standalone Dex 
+dex:
+  enabled: false
+
+# configured using Dex OIDC for Argocd logon, client secret with Dex and RBAC
+configs:
+  cm:
+    url: https://argocd.lab
+    admin.enabled: "true"
+    oidc.config: |
+      name: Dex
+      issuer: http://dex.lab
+      clientID: argocd
+      clientSecret: $argocd-secret:oidc.dex.clientSecret
+      requestedScopes:
+        - openid
+        - profile
+        - email
+        - groups
+
+  secret:
+    createSecret: false
+
+  rbac:
+    # policy.default: control if the policy.csv not matched, anyone can access -> "policy.default: role:readonly"
+    policy.default: ""
+    policy.csv: |
+      g, argocd-admin, role:admin
+      g, argocd-viewer, role:readonly
+      p, role:none, applications, *, */*, deny
+      p, role:none, projects, *, *, deny
+    scopes: '[groups]'

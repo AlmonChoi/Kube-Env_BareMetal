@@ -1,0 +1,90 @@
+envFrom:
+  - secretRef:
+      name: dex-sensitive-config
+
+replicaCount: 2
+
+config:
+  issuer: http://dex.lab
+  storage:
+    type: kubernetes
+    config:
+      inCluster: true
+  web:
+    http: 0.0.0.0:5556
+
+  oauth2:
+    skipApprovalScreen: true
+
+  enablePasswordDB: false
+
+  connectors:
+    - type: ldap
+      id: ldap-argocd
+      name: ldap-argocd
+      config:
+        host: ldap.lab:636
+        insecureNoSSL: false
+        insecureSkipVerify: true
+        startTLS: false
+        bindDN: uid=dex-bind,cn=users,dc=ldap,dc=lab
+        bindPW: $DEX_LDAP_BIND_PW
+        usernamePrompt: Username
+        userSearch:
+          baseDN: cn=users,dc=ldap,dc=lab
+          #filter: "(objectClass=inetOrgPerson)"
+          filter: "(&(objectClass=inetOrgPerson)(|(memberOf=cn=argocd-admin,cn=groups,dc=ldap,dc=lab)(memberOf=cn=argocd-viewer,cn=groups,dc=ldap,dc=lab)))"
+          username: uid
+          idAttr: DN
+          emailAttr: mail
+          nameAttr: cn
+          preferredUsernameAttr: uid
+        groupSearch:
+          baseDN: cn=groups,dc=ldap,dc=lab
+          filter: "(objectClass=posixGroup)"
+          userAttr: DN
+          groupAttr: member
+          nameAttr: cn
+    - type: ldap
+      id: ldap-grafana
+      name: ldap-grafana
+      config:
+        host: ldap.lab:636
+        insecureNoSSL: false
+        insecureSkipVerify: true
+        startTLS: false
+        bindDN: uid=dex-bind,cn=users,dc=ldap,dc=lab
+        bindPW: $DEX_LDAP_BIND_PW
+        usernamePrompt: Username
+        userSearch:
+          baseDN: cn=users,dc=ldap,dc=lab
+          #filter: "(objectClass=inetOrgPerson)"
+          filter: "(&(objectClass=inetOrgPerson)(|(memberOf=cn=grafana-viewer,cn=groups,dc=ldap,dc=lab)(memberOf=cn=grafana-editor,cn=groups,dc=ldap,dc=lab)(memberOf=cn=grafana-admin,cn=groups,dc=ldap,dc=lab)))"
+          username: uid
+          idAttr: DN
+          emailAttr: mail
+          nameAttr: cn
+          preferredUsernameAttr: uid
+        groupSearch:
+          baseDN: cn=groups,dc=ldap,dc=lab
+          filter: "(objectClass=posixGroup)"
+          userAttr: DN
+          groupAttr: member
+          nameAttr: cn
+
+  staticClients:
+    - id: argocd
+      name: Argo CD
+      redirectURIs:
+        - https://argocd.lab/auth/callback
+      secret: "{{ dex_argocd_client_secret }}"
+      allowedConnectors:
+        - ldap-argocd
+    - id: grafana
+      name: Grafana
+      redirectURIs:
+        - http://grafana.lab/login/generic_oauth
+        - https://grafana.lab/login/generic_oauth
+      secret: "{{ dex_grafana_client_secret }}"
+      allowedConnectors:
+        - ldap-grafana

@@ -194,6 +194,37 @@ spec:
       targetPort: 8080
 
 ---
+# Network service for mapping to Dex UI
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dex
+  labels:
+    name: dex
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex-ext
+  labels:
+    role: auth
+  namespace: dex
+  annotations:
+    external-dns.alpha.kubernetes.io/hostname: dex.lab
+spec:
+  loadBalancerIP: 192.168.89.105
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: dex
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: 5556
+
+---
 # Namespace for MongoDb operator 
 apiVersion: v1
 kind: Namespace

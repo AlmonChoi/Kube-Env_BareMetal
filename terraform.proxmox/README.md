@@ -6,11 +6,11 @@
 
 - Build VM or LXC container based on varaible files
 - Gitlab runner pipeline automate creation. Setup the following variables in CI/CD section
-	- PM_API_TOKEN_ID	= The API token ID of Proxmox server
+	- PM_API_TOKEN_ID     = The API token ID of Proxmox server
 	- PM_API_TOKEN_SECRET = The API token scret of Proxmox server
-	- PM_API_URL = URL of Proxmox server
-	- SSH_PUBLIC_KEY = SSH public key
-- The VM variable file create the following
+	- PM_API_URL          = URL of Proxmox server
+	- SSH_PUBLIC_KEY      = SSH public key
+- The VM variable file create the following VM
 	- Jumphost
 	- 3 x Kubernetes Control Panel
 	- 3 x Kubernetes Worker nodes
@@ -22,10 +22,16 @@
 	- Init Kubernets Cluster primary node
 	- Join 2nd and 3rd control panel to Cluster
 	- Join 3 x worker nodes
-	- Install Cilium CNI
-	- Install Ingress-NGINX
-	- Install ArgoCD
-	- Install Prometheus-Stack
+	- Install Cilium as CNI, Ingress and API gateway, BGP route, Hubble
+        - Deploy ExternalDNS
+	- Deploy Dex for OIDC
+	- Deploy ArgoCD
+	- Deploy Prometheus-Stack
+
+> **Note**
+> Requirement for BGP route advertise - external router like Vyos and setup ASN peer
+> Requirement for ExternalDNS - external DNS server based on RFC2136 provider
+> Requirement for Dex OIDC - external open LDAP server
 
 ***
 

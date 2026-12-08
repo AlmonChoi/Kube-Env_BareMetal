@@ -69,6 +69,9 @@
   tasks:
     - name: Add Cilium Helm repository
       shell: helm repo add cilium https://helm.cilium.io/ && helm repo update
+    - name: Install Gateway API CRDs
+      shell: |
+        kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
     - name: Install Cilium CRDs
       shell: |
         curl -fsSL https://github.com/cilium/cilium/archive/refs/tags/v1.20.2.tar.gz \
@@ -83,6 +86,8 @@
           --set k8sServicePort=6443 \
           --set kubeProxyReplacement=true \
           --set preflight.enabled=false \
+          --set ingressController.enabled=true \
+          --set ingressController.loadbalancerMode=shared \
           --set gatewayAPI.enabled=true \
           --set hubble.relay.enabled=true \
           --set hubble.ui.enabled=true \
@@ -91,7 +96,7 @@
           --set encryption.type="wireguard" \
           --set bgpControlPlane.enabled=true \
           --set bgp.announce.loadbalancerIP=true
-    - name: Install Cilium support yaml 
+    - name: Install platform support namspace and service yaml 
       shell: kubectl apply -f ../files/platform.yml
 
 - name: Install external DNS
@@ -101,24 +106,6 @@
   tasks:
     - name: Run externalDNS.yml file
       shell: kubectl apply -f ../files/externalDNS.yml
-
-- name: Ingress-nginx Installation
-  hosts: jumphost
-  tags:
-    - setup_ingress-nginx
-  tasks:
-    - name: Add ingress-nginx Helm repository
-      shell: helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx && helm repo update
-      become: false
-
-    - name: Install or upgrade ingress-nginx via Helm
-      shell: |
-        helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
-          --version {{ ingress_nginx_chart_version }} \
-          --namespace ingress-nginx \
-          --create-namespace \
-          --set controller.image.tag={{ ingress_nginx_version }}
-      become: false
 
 - name: Kube-Prometheus-Stack Installation
   hosts: jumphost
@@ -134,6 +121,7 @@
         helm upgrade --install prometheus-stack prometheus-community/kube-prometheus-stack \
           --version {{ kubePrometheusStack_chart_version }} \
           --namespace prometheus-stack \
+          --values ../files/prometheus-stack-value.yml
           --create-namespace
       become: false
 
@@ -143,13 +131,60 @@
     - setup_argocd
   tasks:
     - name: Add Argo CD Helm repository
-      shell: helm repo add argo https://argoproj.github.io/argo-helm && helm repo update
+      shell: helm repo add argo https://argoproj.github.io/argo-helm --force-update && helm repo update
       become: false
 
     - name: Install or upgrade Argo CD via Helm
       shell: |
         helm upgrade --install argocd argo/argo-cd \
           --version {{ argocd_chart_version }} \
-          --namespace argocd \
-          --create-namespace
+          --namespace {{ argocd_namespace | default ('argocd')}} \
+          --create-namespace \
+          --values ../files/argocd-value.yml \
+          --wait
       become: false
+
+- name: Dex Installation
+  hosts: jumphost
+  tags:
+    - setup_dex
+  tasks:
+    - name: Add Dex Helm repository
+      shell: helm repo add dex https://charts.dexidp.io --force-update && helm repo update
+      become: false
+
+    - name: Get Dex Client Secret" from Kubernetes Secret
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Secret
+        name: dex-sensitive-config
+        namespace: dex
+      register: dex_secret_obj
+
+    - name: Set dex_argocd_client_secret fact
+      ansible.builtin.set_fact:
+        dex_argocd_client_secret: "{{ dex_secret_obj.resources[0].data['dex_argocd_client_secret'] | b64decode }}"
+        dex_grafana_client_secret: "{{ dex_secret_obj.resources[0].data['dex_grafana_client_secert'] | b64decode }}"
+      no_log: true
+  
+  
+    - name: Render dex-value.yml from template
+      ansible.builtin.template:
+        src: ../files/dex-value.yml.j2
+        dest: /tmp/dex-value.yml
+        mode: "0600"
+
+    - name: Install or upgrade Dex via Helm
+      shell: |
+        helm upgrade --install dex dex/dex \
+          --version {{ dex_chart_version }} \
+          --namespace {{ dex_namespace | default ('dex')}} \
+          --create-namespace \
+          --values /tmp/dex-value.yml \
+          --wait
+      become: false
+
+    - name: Remove temporary Dex Helm values file
+      file:
+        path: /tmp/dex-values.yml
+        state: absent

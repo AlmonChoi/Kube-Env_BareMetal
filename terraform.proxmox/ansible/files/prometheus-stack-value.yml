@@ -1,0 +1,33 @@
+grafana:
+  admin:
+    existingSecret: grafana-sensitive-config
+    userKey: admin-user
+    passwordKey: grafana_admin_password
+
+  extraSecretMounts:
+    - name: dex-oidc-secret
+      mountPath: /etc/secrets/dex
+      secretName: grafana-oidc-secret
+      readOnly: true
+
+  grafana.ini:
+    server:
+      root_url: "http://grafana.lab"
+    auth:
+      disable_login_form: false
+      oauth_auto_login: false
+    auth.generic_oauth:
+      enabled: true
+      name: Dex
+      allow_sign_up: true
+      client_id: grafana
+      client_secret: "$__file{/etc/secrets/dex/client_secret}"
+      scopes: "openid profile email groups"
+      auth_url: "http://dex.lab/auth"
+      token_url: "http://dex.lab/token"
+      api_url: "http://dex.lab/userinfo"
+      groups_attribute_path: groups
+      role_attribute_path: "contains(groups[*], 'grafana-admin') && 'Admin' || contains(groups[*], 'grafana-editor') && 'Editor' || 'Viewer'"
+      role_attribute_strict: false
+      allow_assign_grafana_admin: true
+
