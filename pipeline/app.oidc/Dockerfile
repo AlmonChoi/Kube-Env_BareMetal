@@ -1,7 +1,12 @@
 # FROM mhart/alpine-node:8
 # ENV NODE_VERSION 8.9.4
 # FROM ubuntu
-FROM node:21-alpine
+FROM node:18-alpine
+
+#RUN apk add --no-cache make gcc g++ python bash
+#RUN apt-get -y install make gcc g++ npm python bash
+#RUN apt-get update;\
+#    apt-get -y install make gcc g++ npm bash
 
 WORKDIR /opt/expressCart
 
