@@ -1,18 +1,151 @@
 ---
-sonarQube-check:
-  stage: test
+stages:
+  - scan
+  - test
+  - build
+  - upload
+
+variables:
+  SONAR_HOST_URL: "http://sonarqube.lab:9000"
+  DOCKER_REGISTRY: "repo.lab"
+  DOCKER_IMAGE_NAME: "expresscart"
+
+sonarqube-check:
+  stage: scan
+  tags:
+    - expresscart
+    - docker
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: always
   image:
     name: sonarsource/sonar-scanner-cli:latest
     entrypoint: [""]
   variables:
-    SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"   # Defines the location of the analysis task cache 
-    GIT_DEPTH: "0"                                # Tells git to fetch all the branches of the project, required by the analysis task
+    SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+    GIT_DEPTH: "0"
   cache:
     key: "${CI_JOB_NAME}"
     paths:
       - .sonar/cache
   script:
-    - sonar-scanner -Dsonar.qualitygate.wait=true
+    - |
+      if [ -z "${SONAR_HOST_URL}" ]; then
+        echo "Sonar host is not configured; skipping Sonar scan and result upload."
+        exit 0
+      fi
 
+      SONAR_STATUS_URL="${SONAR_HOST_URL%/}/api/system/status"
+      SONAR_REACHABLE=false
+
+      if command -v curl >/dev/null 2>&1; then
+        if curl --fail --silent --show-error --max-time 10 "${SONAR_STATUS_URL}" >/dev/null; then
+          SONAR_REACHABLE=true
+        fi
+      elif command -v wget >/dev/null 2>&1; then
+        if wget --quiet --tries=1 --timeout=10 --spider "${SONAR_STATUS_URL}"; then
+          SONAR_REACHABLE=true
+        fi
+      fi
+
+      if [ "${SONAR_REACHABLE}" != "true" ]; then
+        echo "Sonar host ${SONAR_HOST_URL} is unreachable; skipping Sonar scan and result upload."
+        exit 0
+      fi
+
+      sonar-scanner \
+        -Dsonar.host.url="${SONAR_HOST_URL}" \
+        -Dsonar.projectKey="${SONAR_PROJECT_KEY:-ExpressCart-nodejs}" \
+        -Dsonar.qualitygate.wait=true
+
+application-test:
+  stage: test
+  tags:
+    - expresscart
+    - docker
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: always
+  image: node:21-alpine
+  services:
+    - name: mongo:7.0
+      alias: expresscart-db
+      command: ["mongod", "--bind_ip_all"]
+  script:
+    - cd app.oidc/src
+    - npm install
+    - |
+      node - <<'NODE'
+      const net = require('net');
+
+      let attempts = 60;
+
+      function checkMongo() {
+        const socket = net.connect({ host: 'expresscart-db', port: 27017 });
+
+        socket.once('connect', () => {
+          console.log('MongoDB is ready');
+          socket.end();
+        });
+
+        socket.once('error', () => {
+          socket.destroy();
+          attempts -= 1;
+
+          if (attempts <= 0) {
+            console.error('MongoDB did not become ready');
+            process.exit(1);
+          }
+
+          setTimeout(checkMongo, 1000);
+        });
+      }
+
+      checkMongo();
+      NODE
+    - npm run testdata
+    - npm run test
+
+build-tagged-image:
+  stage: build
+  tags:
+    - expresscart
+    - docker
+  image: docker:29-cli
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v?[0-9]+\.[0-9]+\.[0-9]+.*$/'
+      when: manual
+  variables:
+    DOCKER_HOST: "unix:///var/run/docker.sock"
+  script:
+    - |
+      IMAGE_TAG="${CI_COMMIT_TAG}"
+      IMAGE="${DOCKER_REGISTRY}/${DOCKER_IMAGE_NAME}:${IMAGE_TAG}"
+      echo "${IMAGE}" > expresscart.image
+      docker build --pull -t "${IMAGE}" app.oidc
+  artifacts:
+    when: on_success
+    expire_in: 1 hour
+    paths:
+      - expresscart.image
+
+upload-tagged-image:
+  stage: upload
+  tags:
+    - expresscart
+    - docker
+  image: docker:29-cli
+  needs:
+    - job: build-tagged-image
+      artifacts: true
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v?[0-9]+\.[0-9]+\.[0-9]+.*$/'
+      when: on_success
+  variables:
+    DOCKER_HOST: "unix:///var/run/docker.sock"
+  script:
+    - |
+      IMAGE="$(cat expresscart.image)"
+
+      docker image inspect "${IMAGE}" >/dev/null
+      docker push "${IMAGE}"
