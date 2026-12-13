@@ -29,9 +29,13 @@
 	- Deploy Prometheus-Stack
 
 > **Note**
+
 > Requirement for BGP route advertise - external router like Vyos and setup ASN peer
+
 > Requirement for ExternalDNS - external DNS server based on RFC2136 provider
+
 > Requirement for Dex OIDC - external open LDAP server
+
 
 ***
 
